@@ -7,8 +7,6 @@ any difference comes from the simulation itself.
 
     .venvs/buildabot/Scripts/python.exe tools/scenario_compare.py [--only NAME]
 
-A third column (the engine inside the game on MuMu instance 7, FirstLight) can
-be added once that instance is running.
 """
 import argparse
 import json

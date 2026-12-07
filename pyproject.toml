@@ -19,21 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Playing the real game: perception, the emulator bridge and the studio UI.
-# Kept separate because none of it is needed to run the simulator or the tests.
-live = [
-    "opencv-python>=4.8",
-    "pillow>=10.0",
-    "psutil>=5.9",
-    "PyQt6>=6.6",
-    "ultralytics>=8.3",
-    "av>=12.0",
-]
 dev = ["pytest>=8.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-

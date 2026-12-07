@@ -87,3 +87,21 @@ data/rs_rows/
 .venvs/
 data/rs_rows_live60/
 runs/tokens/
+
+# Kept local only (2026-12-07): device-side and live-client tooling is not part of the public research code.
+scripts/
+tests/
+personality/
+docs/HANDOFF.md
+docs/LIVE_PROBE_PROTOCOL.md
+docs/DO_NOT_AUTOSTART_EMULATOR.md
+docs/CARD_AUDIT.md
+docs/assets/bot-showcase.mp4
+docs/assets/bot-preview.gif
+tools/league/live.py
+tools/league/shadow_live.py
+tools/league/shadow_search.py
+tools/live_redrive.py
+tools/probe_fields.py
+tools/audit_inputs.py
+tools/league/projectile_predict.py

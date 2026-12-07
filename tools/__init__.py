@@ -1,4 +1,4 @@
-"""Offline tooling: calibration, emulator capture, replay comparison.
+"""Offline tooling: calibration, replay collection and comparison.
 
 This file is deliberately not empty of purpose. Without it `tools/` is only a
 namespace portion, and Python's import system lets a *regular* package of the

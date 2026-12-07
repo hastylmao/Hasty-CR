@@ -5,87 +5,76 @@
 # HastyCR
 
 ![status](https://img.shields.io/badge/status-offline%20research-7c5cff)
-![tested](https://img.shields.io/badge/tested%20on-Null's%20Royale-e8a316)
-![peak](https://img.shields.io/badge/peak-Champion%20league-a855f7)
+![env](https://img.shields.io/badge/test%20env-Null's%20Royale%20(private%20server)-e8a316)
 ![python](https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB)
-![engine](https://img.shields.io/badge/engine-real%20game%20logic%2C%20headless-22c55e)
+![engine](https://img.shields.io/badge/engine-headless%20game%20logic-22c55e)
 ![license](https://img.shields.io/badge/license-MIT-6b7280)
 
-**Offline research into a Clash Royale agent: a memory reader, a transformer policy trained on replays and self-play, and a search that forks the real game logic before each play.**
+**Research into learning a Clash Royale-style real-time card game from replays and self-play, entirely offline.**
 
-[Showcase](#showcase) · [How it works](#how-it-works) · [Results](#results) · [Findings](#findings) · [Layout](#layout) · [Run it](#run-it) · [Limits](#limits)
+[Approach](#approach) · [Imitation](#1-imitation-learning) · [Reinforcement](#2-reinforcement-learning) · [Evaluation](#evaluation) · [Findings](#findings) · [Layout](#layout) · [Limits](#limits)
 
 </div>
 
 > [!IMPORTANT]
-> HastyCR is a research project. It has only been tested on **Null's Royale**, a private server, and is not meant for use on official Supercell servers. No game binaries, assets or extracted engine files are in this repository.
+> HastyCR is an offline research project. Agents are trained and evaluated in a headless simulation of the game rules; the only environment used for testing has been **Null's Royale**, a private server. This repository contains no tools for connecting to official servers, no game binaries, assets or extracted engine files, and no trained weights.
 
 <br>
 
-## Showcase
+## Approach
 
-<table>
-<tr>
-<td width="50%" align="center">
-<a href="docs/assets/bot-showcase.mp4"><img src="docs/assets/bot-preview.gif" width="300" alt="The bot playing live"></a>
-<br><b>The bot, live</b>
-<br><sub>The trained policy playing a real match on Null's Royale. No scripted plays. <a href="docs/assets/bot-showcase.mp4">Full video</a></sub>
-</td>
-<td width="50%" align="center">
-<a href="docs/assets/simulator-showcase.mp4"><img src="docs/assets/simulator-preview.gif" width="300" alt="Two policies in the simulator"></a>
-<br><b>Training in simulation</b>
-<br><sub>Two policies fighting offline. This is the project's first simulator; training now runs on the headless real engine. <a href="docs/assets/simulator-showcase.mp4">Full video</a></sub>
-</td>
-</tr>
-</table>
+<p align="center"><img src="docs/assets/pipeline.svg" alt="Offline training pipeline" width="100%"></p>
+
+A match is a sequence of decisions: every few ticks the agent either waits or plays one of four cards on an 18x32 tile grid. The policy is a transformer that reads the board as a set of tokens (units, towers, hand, elixir, recent plays) and outputs three heads: wait/play, which card, and which tile.
+
+Training has two stages, both inside a headless simulation of the game rules, so every training row matches a real game state rather than a guess.
+
+### 1. Imitation learning
+
+The starting policy copies what people do. Public battle replays give the decks and the sequence of plays but not the full board, so each replay is **re-driven** through the engine: the recorded plays are fed in at their ticks and the engine produces the board the player actually saw. The policy then learns to predict the human's next action from that board (behaviour cloning, one cross-entropy loss per head).
+
+What mattered:
+- **Data volume over data quality, up to a point.** Hundreds of thousands of re-driven games beat a smaller set of top-ranked games alone; adding the top-ranked set on top helped.
+- **Re-drive fidelity is the ceiling.** If the engine and the recording disagree, the label teaches the wrong lesson. Winner agreement between re-driven and recorded games is the check we track.
+- **Imitation alone plateaus.** It learns the common answer, including common mistakes, and is unsure when to wait.
+
+### 2. Reinforcement learning
+
+The imitation policy is then improved by playing itself (PPO). Each update, workers play batches of games in the engine against a mix of opponents; the learner updates the policy toward actions that led to wins.
+
+What mattered:
+- **A KL anchor to the starting policy is essential.** Without it, and with a large learning rate, a strong model collapsed within about 20 updates.
+- **Opponent mix.** Training only against the newest self overfits to its habits. A pool of frozen past models plus the original imitation model keeps it honest.
+- **Ghost opponents.** Recorded human winners replayed as scripted opponents expose weaknesses self-play does not find.
+- **Reward.** A plain win/loss reward is the baseline; shaping it is easy to get wrong.
+
+Some components that took the longest to get right are not described here yet; they will be written up as the research continues.
 
 <br>
 
-## How it works
+## Evaluation
 
-<p align="center"><img src="docs/assets/pipeline.svg" alt="Pipeline" width="100%"></p>
+Every candidate is tested against a fixed reference in the engine:
 
-1. **Read.** A small native reader on the emulator copies the battle from the client's memory every frame: units, positions, hit points, hand, elixir and towers. No screen vision.
-2. **Decide.** A transformer policy (`tools/league/model.py`) takes the board as tokens and chooses wait, a card, or a hero ability, then a tile on an 18x32 grid.
-3. **Search (experimental).** A *shadow battle* mirrors the live match inside the real game logic, run headless. Before a play, it forks the battle for the model's top tiles and cards, simulates about 10 seconds each, and keeps the best result minus the elixir spent.
-4. **Act.** The chosen card and tile become taps on the device. Menus between battles are navigated automatically.
+- **Paired seeds.** Each deck pairing is played twice with the same seed and the sides swapped, so deck and card-order luck cancel.
+- **Held-out decks.** Besides popular ladder decks, candidates play random legal decks they never trained on.
+- **Controls.** Engine behaviour is checked against known outcomes (for example, an unblocked Hog Rider lands exactly seven tower hits) before any number is trusted.
 
-Training happens offline, in the same headless engine:
-
-| Stage | What it does |
+| Measurement | Result |
 |---|---|
-| Imitation | Learns from ~250k public replays and ~120k ultimate-champion replays, re-played in the engine so every row matches real game state. |
-| League | PPO against a pool of past models and ladder meta decks, with a held-out opponent that is never trained against. |
-| Ghost games | Human winners' plays become scripted opponents; the model learns to beat what strong players actually did. |
-
-<br>
-
-## Results
-
-| What | Number |
-|---|---|
-| Best live result | **Champion league** on Null's Royale |
-| Engine bench, no search | 86.8% vs held-out opponent (200 games) |
-| Engine bench, tile search on the exact board | **93.5%** (200 games) |
-| Engine bench, tile + card search with elixir cost | 92.8%, and **78.3%** against itself |
-| Simulator check | an unblocked Hog Rider's seven tower hits reproduced exactly |
-
-Engine numbers use the real game logic with the exact board. Live, the search runs on a reconstructed copy of the board, and that copy is not yet accurate enough (see [Limits](#limits)).
+| Imitation + RL policy vs held-out opponent, engine | 86.8% (200 games) |
+| Same policy with placement search on the exact board | 93.5% (200 games) |
 
 <br>
 
 ## Findings
 
-Things this project measured, some of them the hard way:
-
-- **Search helps only as much as the board it searches.** On the exact board, search gains about 7 points. On a reconstructed board, it overrode the model on most plays and lost games. Fidelity comes first.
-- **Short forks undervalue buildings.** A 10-second look-ahead sees a Furnace's cost but little of its value, so buildings now get placement search only.
-- **Searching when the model wants to wait is harmful.** It drops the win rate from 93% to 62%: the bot plays too much.
-- **Engine head-to-head wins do not predict the ladder.** Every model step "won" its engine gate at about 55%, yet a later model stalled live while the earlier one reached Champion.
-- **A sampled play/wait choice costs about 20 points.** Near-greedy (temperature 0.1) is used everywhere.
-- **Unconstrained RL collapses.** Without a KL anchor and with a large learning rate, a strong model was wrecked in 20 updates.
-- **Imitation models never play at low temperature** unless the wait bias is recalibrated after every fine-tune.
-- **The memory reader is not always about you.** In some battles the "played cards" list belongs to the opponent; deck learning now ignores cards outside the deck.
+- **Search is only as good as the board it searches.** On the exact board, a one-tile placement search adds about 7 points. On an approximate board it overrides good plays and loses.
+- **Short look-aheads undervalue buildings.** A few seconds of simulation see a building's cost but little of its value.
+- **Searching when the policy wants to wait hurts.** The agent plays too much; win rate drops sharply.
+- **Engine wins do not transfer one-to-one.** A model that wins its engine gate at ~55% is not reliably stronger elsewhere; gates need held-out decks and larger samples.
+- **Sampling the wait decision is costly.** Near-greedy play beats temperature-1 sampling by a wide margin.
+- **Temperature and the wait bias drift together.** After each fine-tune the wait bias needs recalibrating or the policy stops playing at low temperature.
 
 <br>
 
@@ -93,43 +82,25 @@ Things this project measured, some of them the hard way:
 
 | Path | What it is |
 |---|---|
-| `scripts/gamestate/live_play.py` | The live bot: reader frame, model, search, taps, auto-queue. |
-| `scripts/gamestate/memread.py`, `native/` | Memory reader; the C sources build the on-device reader. |
-| `scripts/gamestate/live_bridge.py` | Reader frame to the model's input. |
-| `scripts/gamestate/nav.py` | Menu navigation between battles. |
-| `scripts/emulator.py` | Which emulator instance may be driven. |
-| `tools/league/model.py`, `obs.py` | The policy network and its input. |
-| `tools/league/actor.py`, `learner.py` | Self-play matches and the PPO learner. |
-| `tools/league/realsim.py` | The headless real engine behind a simulator interface. |
-| `tools/league/shadow_live.py`, `shadow_search.py` | Shadow battle and live search. |
-| `tools/league/engine_bc.py` | Imitation on replays re-played in the engine. |
-| `tools/royale_scrape.py` | Replay scraper. |
-| `docs/` | Handoff notes, scraping, card audit and probe protocols. |
-
-<br>
-
-## Run it
-
-The headless engine, models and replay data are not in the repository; the commands below assume you built or collected them yourself.
-
-```powershell
-# live bot (model only)
-.venvs\royalegym\Scripts\python.exe scripts\gamestate\live_play.py --ckpt <model.pt> --heroes ElectroWizard --no-tactical-guards --no-lane-guard --no-cap-rule
-
-# add the experimental search
-... --shadow-search --record-frames 10
-```
-
-The deck and its order are read from game memory, never passed on the command line.
+| `tools/league/model.py`, `obs.py` | Policy network and its token input. |
+| `tools/league/realsim.py` | The headless engine behind a simulator interface. |
+| `tools/league/engine_bc.py` | Imitation on replays re-driven in the engine. |
+| `tools/league/actor.py`, `learner.py` | Self-play workers and the PPO learner. |
+| `tools/league/gate.py`, `train_eval_cycle.py` | Paired-seed evaluation and the train/eval loop. |
+| `tools/league/ghost_prep.py`, `meta_decks.py` | Ghost opponents and the deck pool. |
+| `tools/league/controls/` | Engine sanity checks (unit hits, card battery). |
+| `tools/realengine_redrive.py` | Re-driving recorded replays through the engine. |
+| `tools/royale_scrape.py`, `ladder_pull.py` | Public replay and deck collection. |
+| `sim/` | The project's first, simpler simulator and token model. |
+| `docs/SCRAPING.md` | How the replay data is collected. |
 
 <br>
 
 ## Limits
 
-- The shadow battle drifts from the live game: on recorded games it still predicts tower damage worse than assuming towers do not change. Live search stays experimental until that is fixed.
-- The search's fork opponent does not play cards.
-- Hero ability buttons are derived from the board, not read from memory.
-- Memory offsets are per client build (`scripts/gamestate/offsets.json`).
+- The headless engine, the replay data and the trained models are not in this repository; the code assumes you built or collected them yourself.
+- Engine results are measured against the engine. How well they carry over to other environments is an open question this project is still studying.
+- Hero abilities and some newer cards are only partly supported.
 
 <br>
 
